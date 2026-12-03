@@ -22,6 +22,8 @@ local s_format = string.format
 ---@field powerBuilderCallback fun()
 local buildMode = new("ControlHost"):ControlHost()
 
+local ResolveLoadouts = LoadModule("Modules/ResolveLoadouts")
+
 local function InsertIfNew(t, val)
 	if (not t) then return end
 	for i,v in ipairs(t) do
@@ -686,7 +688,6 @@ function buildMode:SyncLoadouts()
 	self.loadoutsList = { }
 
 	local filteredList = {"^7^7Loadouts:"}
-	local filteredSpecs = {}
 	local treeList = {}
 	local itemList = {}
 	local skillList = {}
@@ -700,81 +701,18 @@ function buildMode:SyncLoadouts()
 	local oneConfig = self.configTab and #self.configTab.configSetOrderList == 1
 
 	if self.treeTab ~= nil and self.itemsTab ~= nil and self.skillsTab ~= nil and self.configTab ~= nil then
-		local transferTable = {}
-		local sortedTreeListSpecialLinks = {}
-		for id, spec in ipairs(self.treeTab.specList) do
-			local specTitle = spec.title or "Default"
-			-- only alphanumeric and comma are allowed in the braces { }
-			local linkIdentifier = string.match(specTitle, "%{([%w,]+)%}")
-
-			if linkIdentifier then
-				local setName = specTitle:gsub("%{" .. linkIdentifier .. "%}", ""):gsub("^%s*", ""):gsub("%s*$", "")
-				if not setName or setName == "" then
-					setName = "Default"
-				end
-
-				-- iterate over each identifier, delimited by comma, and set the index so we can grab it later
-				-- setId index is the id of the set in the global list needed for SetActiveSet
-				-- setName is only used for Tree currently and we strip the braces to get the plain name of the set, this is used as the name of the loadout
-				for linkId in string.gmatch(linkIdentifier, "[^%,]+") do
-					transferTable["setId"] = id
-					transferTable["setName"] = setName
-					transferTable["linkId"] = linkId
-					self.treeListSpecialLinks[linkId] = transferTable
-					t_insert(sortedTreeListSpecialLinks, transferTable)
-					transferTable = {}
-				end
-			else
-				t_insert(filteredSpecs, spec)
-			end
+		local resolved = ResolveLoadouts(self.treeTab.specList,
+			self.itemsTab.itemSets, self.itemsTab.itemSetOrderList,
+			self.skillsTab.skillSets, self.skillsTab.skillSetOrderList,
+			self.configTab.configSets, self.configTab.configSetOrderList,
+			latestTreeVersion, treeVersions)
+		treeList, itemList, skillList, configList = resolved.titles.tree, resolved.titles.item, resolved.titles.skill, resolved.titles.config
+		self.treeListSpecialLinks, self.itemListSpecialLinks, self.skillListSpecialLinks, self.configListSpecialLinks = resolved.links.tree, resolved.links.item, resolved.links.skill, resolved.links.config
+		for _, specId in ipairs(resolved.plainSpecIds) do
+			t_insert(self.loadoutsList, self.treeTab.specList[specId])
 		end
-
-		-- item, skill, and config sets have identical structure
-		local function identifyLinks(setOrderList, tabSets, setList, specialLinks, treeLinks)
-			for id, set in ipairs(setOrderList) do
-				local setTitle = tabSets[set].title or "Default"
-				local linkIdentifier = string.match(setTitle, "%{([%w,]+)%}")
-
-				-- this if/else prioritizes group identifier in case the user creates sets with same name AND same identifiers
-				-- result is only the group is recognized and one loadout is created rather than a duplicate from each condition met
-				if linkIdentifier then
-					local setName = setTitle:gsub("%{" .. linkIdentifier .. "%}", ""):gsub("^%s*", ""):gsub("%s*$", "")
-					if not setName or setName == "" then
-						setName = "Default"
-					end
-
-					for linkId in string.gmatch(linkIdentifier, "[^%,]+") do
-						transferTable["setId"] = set
-						transferTable["setName"] = setName
-						specialLinks[linkId] = transferTable
-						transferTable = {}
-					end
-				else
-					setList[setTitle] = true
-				end
-			end
-		end
-		identifyLinks(self.itemsTab.itemSetOrderList, self.itemsTab.itemSets, itemList, self.itemListSpecialLinks, self.treeListSpecialLinks)
-		identifyLinks(self.skillsTab.skillSetOrderList, self.skillsTab.skillSets, skillList, self.skillListSpecialLinks, self.treeListSpecialLinks)
-		identifyLinks(self.configTab.configSetOrderList, self.configTab.configSets, configList, self.configListSpecialLinks, self.treeListSpecialLinks)
-
-		for id, spec in ipairs(filteredSpecs) do
-			local specTitle = spec.title or "Default"
-			t_insert(treeList, (spec.treeVersion ~= latestTreeVersion and ("["..treeVersions[spec.treeVersion].display.."] ") or "")..specTitle)
-			local tree = treeList[#treeList]
-			-- only exact match loadouts
-			if (oneItem or itemList[tree]) and (oneSkill or skillList[tree]) and (oneConfig or configList[tree]) then
-				t_insert(filteredList, tree)
-				t_insert(self.loadoutsList, filteredSpecs[id])
-			end
-		end
-
-		-- loop over the identifiers found within braces and set the loadout name to the TreeSet
-		for _, tree in ipairs(sortedTreeListSpecialLinks) do
-			local treeLinkId = tree.linkId
-			if ((oneItem or self.itemListSpecialLinks[treeLinkId]) and (oneSkill or self.skillListSpecialLinks[treeLinkId]) and (oneConfig or self.configListSpecialLinks[treeLinkId])) then
-				t_insert(filteredList, tree.setName .. " {" .. treeLinkId .. "}")
-			end
+		for _, displayName in ipairs(resolved.dropdown) do
+			t_insert(filteredList, displayName)
 		end
 	end
 	-- giving the options unique formatting so it can not match with user-created sets
