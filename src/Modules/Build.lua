@@ -23,6 +23,7 @@ local s_format = string.format
 local buildMode = new("ControlHost"):ControlHost()
 
 local ResolveLoadouts = LoadModule("Modules/ResolveLoadouts")
+local ImportLoadouts = LoadModule("Modules/ImportLoadouts")
 
 local function InsertIfNew(t, val)
 	if (not t) then return end
@@ -999,6 +1000,23 @@ function buildMode:ReorderLoadout(oldIndex, newIndex)
 
 	self.modFlag = true
 	self:SetActiveLoadout(self:GetLoadoutByName(activeTitle))
+end
+
+-- Loadout import API (implementation in Modules/ImportLoadouts)
+function buildMode:SanitizeLoadoutImportPrefix(prefix)
+	return ImportLoadouts.SanitizePrefix(prefix)
+end
+
+function buildMode:PrepareLoadoutImport(xmlText)
+	return ImportLoadouts.Prepare(self, xmlText)
+end
+
+function buildMode:LinkifyExistingLoadouts(categories, deferUndo)
+	return ImportLoadouts.LinkifyExisting(self, categories, deferUndo)
+end
+
+function buildMode:ImportLoadouts(prepared, selectedIndices, prefix)
+	return ImportLoadouts.Import(self, prepared, selectedIndices, prefix)
 end
 
 function buildMode:EstimatePlayerProgress()
