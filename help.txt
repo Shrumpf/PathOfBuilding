@@ -136,6 +136,12 @@ Loadouts can be selected from the dropdown in the top middle of the screen. Sele
 The "New Loadout" option allows the user to create all four sets from a single popup for convenience.
 The "Sync" option is a backup option to force the UI to update in case the user has changed this data behind the scenes.
 
+Loadouts of another build can be added to the current one from the Import/Export Build tab: enter a build code or link, choose "Import as loadouts" and press Import, then pick the loadouts and an optional name prefix.
+    - Imported: the selected loadouts with their tree, items, skills and config. Imported sets are added next to the existing ones, nothing else in the current build changes
+    - Not imported: notes, character level, bandit/pantheon choices, spectre list and the main skill selection
+    - If your build has only one set of a type shared by all loadouts (condition 3), the titles of its sets get identifiers in braces so that your existing loadouts keep working
+    - Imported loadouts on an older passive tree version are linked by identifier in braces as well
+
 
 ---[Party Tab]
 
