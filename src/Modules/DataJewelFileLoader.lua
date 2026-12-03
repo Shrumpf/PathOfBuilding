@@ -5,6 +5,15 @@
 --
 local t_concat = table.concat
 
+-- Where the uncompressed cache is written when the script folder can't be assumed writable
+-- (e.g. inside a macOS app bundle). Returns nil to keep the cache next to the scripts.
+local function getUserCacheDir()
+	if not launch or launch.updatesSupported or GetScriptPath() == "" or not (main and main.userPath) then
+		return
+	end
+	return main.userPath .. "Data/TimelessJewelData/"
+end
+
 local function loadJewelFile(jewelTypeName, cacheUncompressed)
 	local jewelPath = "/Data/TimelessJewelData/" .. jewelTypeName
 	local scriptPath = GetScriptPath()
@@ -22,12 +31,23 @@ local function loadJewelFile(jewelTypeName, cacheUncompressed)
 	end
 	cacheUncompressed = cacheUncompressed ~= false
 
+	-- The first entry is where the cache is written; later entries are only read
+	local binPaths = { scriptPath .. jewelPath .. ".bin" }
+	local userCacheDir = getUserCacheDir()
+	if userCacheDir then
+		table.insert(binPaths, 1, userCacheDir .. jewelTypeName .. ".bin")
+	end
+
 	local uncompressedFileAttr = { }
 	if cacheUncompressed then
-		local fileHandle = NewFileSearch(scriptPath .. jewelPath .. ".bin")
-		if fileHandle then
-			uncompressedFileAttr.fileName = fileHandle:GetFileName()
-			uncompressedFileAttr.modified = fileHandle:GetFileModifiedTime()
+		for _, binPath in ipairs(binPaths) do
+			local fileHandle = NewFileSearch(binPath)
+			if fileHandle then
+				uncompressedFileAttr.fileName = fileHandle:GetFileName()
+				uncompressedFileAttr.modified = fileHandle:GetFileModifiedTime()
+				uncompressedFileAttr.path = binPath
+				break
+			end
 		end
 	end
 
@@ -43,7 +63,7 @@ local function loadJewelFile(jewelTypeName, cacheUncompressed)
 
 	if uncompressedFileAttr.modified and uncompressedFileAttr.modified > (compressedFileAttr.modified or 0) then
 		ConPrintf("Uncompressed jewel data is up-to-date, loading " .. uncompressedFileAttr.fileName)
-		local uncompressedFile = io.open(scriptPath .. jewelPath .. ".bin", "rb")
+		local uncompressedFile = io.open(uncompressedFileAttr.path, "rb")
 		if uncompressedFile then
 			local jewelData = uncompressedFile:read("*a")
 			uncompressedFile:close()
@@ -54,7 +74,7 @@ local function loadJewelFile(jewelTypeName, cacheUncompressed)
 	end
 
 	if cacheUncompressed then
-		ConPrintf("Failed to load " .. scriptPath .. jewelPath .. ".bin, or data is out of date, falling back to compressed file")
+		ConPrintf("Failed to load " .. binPaths[1] .. ", or data is out of date, falling back to compressed file")
 	end
 	local compressedFile = io.open(scriptPath .. jewelPath .. ".zip", "rb")
 	local compressedData
@@ -83,7 +103,11 @@ local function loadJewelFile(jewelTypeName, cacheUncompressed)
 
 	local jewelData = Inflate(compressedData)
 	if cacheUncompressed then
-		local uncompressedFile = io.open(scriptPath .. jewelPath .. ".bin", "wb+")
+		if userCacheDir then
+			MakeDir(main.userPath .. "Data")
+			MakeDir(userCacheDir)
+		end
+		local uncompressedFile = io.open(binPaths[1], "wb+")
 		if uncompressedFile then
 			uncompressedFile:write(jewelData)
 			uncompressedFile:close()
