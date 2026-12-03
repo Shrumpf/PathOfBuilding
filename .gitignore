@@ -48,3 +48,6 @@ runtime/SimpleGraphic/Screenshots
 
 .emmyrc.json
 .luarc.json
+
+# macOS app bundle build output
+build/
