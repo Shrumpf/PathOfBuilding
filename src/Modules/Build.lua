@@ -757,9 +757,9 @@ end
 
 function buildMode:NewLoadout(loadoutName)
 	local newSpec = new("PassiveSpec"):PassiveSpec(self, latestTreeVersion)
-	local newItemSet = self.itemsTab:NewItemSet(#self.itemsTab.itemSets + 1, loadoutName)
-	local newSkillSet = self.skillsTab:NewSkillSet(#self.skillsTab.skillSets + 1, loadoutName)
-	local newConfigSet = self.configTab:NewConfigSet(#self.configTab.configSets + 1, loadoutName)
+	local newItemSet = self.itemsTab:NewItemSet(nil, loadoutName)
+	local newSkillSet = self.skillsTab:NewSkillSet(nil, loadoutName)
+	local newConfigSet = self.configTab:NewConfigSet(nil, loadoutName)
 
 	newSpec.title = loadoutName
 	t_insert(self.treeTab.specList, newSpec)
@@ -798,14 +798,14 @@ function buildMode:CustomLoadout(specId, itemSetId, skillSetId, configSetId, nam
 
 	local newItemSet
 	if itemSetId == -1 then
-		newItemSet = self.itemsTab:NewItemSet(#self.itemsTab.itemSets + 1, name)
+		newItemSet = self.itemsTab:NewItemSet(nil, name)
 	else
 		newItemSet = self.itemsTab:CopyItemSet(itemSetId, name)
 	end
 
 	local newSkillSet
 	if skillSetId == -1 then
-		newSkillSet = self.skillsTab:NewSkillSet(#self.skillsTab.skillSets + 1, name)
+		newSkillSet = self.skillsTab:NewSkillSet(nil, name)
 	else
 		newSkillSet = self.skillsTab:CopySkillSet(skillSetId, name)
 	end
@@ -813,7 +813,7 @@ function buildMode:CustomLoadout(specId, itemSetId, skillSetId, configSetId, nam
 
 	local newConfigSet
 	if configSetId == -1 then
-		newConfigSet = self.configTab:NewConfigSet(#self.configTab.configSets + 1, name)
+		newConfigSet = self.configTab:NewConfigSet(nil, name)
 	else
 		newConfigSet = self.configTab:CopyConfigSet(configSetId, name)
 	end

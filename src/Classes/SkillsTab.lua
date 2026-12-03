@@ -1462,11 +1462,20 @@ function SkillsTabClass:OpenSkillSetManagePopup()
 	})
 end
 
+-- Returns the lowest skill set id that is not in use (skill sets are a sparse map)
+function SkillsTabClass:GetFreeSkillSetId()
+	local id = 1
+	while self.skillSets[id] do
+		id = id + 1
+	end
+	return id
+end
+
 -- Creates a new skill set without adding to order list
 function SkillsTabClass:CreateSkillSet(skillSetId, title)
 	local skillSet = { id = skillSetId, title = title, socketGroupList = {} }
 	if not skillSetId then
-		skillSet.id = #self.skillSets + 1
+		skillSet.id = self:GetFreeSkillSetId()
 	end
 	self.skillSets[skillSet.id] = skillSet
 	return skillSet
@@ -1493,7 +1502,7 @@ function SkillsTabClass:CopySkillSet(sourceSkillSetId, newSkillSetName)
 		end
 		t_insert(newSkillSet.socketGroupList, newGroup)
 	end
-	newSkillSet.id = #self.skillSets + 1
+	newSkillSet.id = self:GetFreeSkillSetId()
 	self.skillSets[newSkillSet.id] = newSkillSet
 	t_insert(self.skillSetOrderList, newSkillSet.id)
 	self.modFlag = true

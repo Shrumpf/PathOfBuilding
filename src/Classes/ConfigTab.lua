@@ -1278,11 +1278,20 @@ function ConfigTabClass:OpenConfigSetManagePopup()
 	})
 end
 
+-- Returns the lowest config set id that is not in use (config sets are a sparse map)
+function ConfigTabClass:GetFreeConfigSetId()
+	local id = 1
+	while self.configSets[id] do
+		id = id + 1
+	end
+	return id
+end
+
 -- Creates a new config set
 function ConfigTabClass:CreateConfigSet(configSetId, title)
 	local configSet = { id = configSetId, title = title, input = {}, placeholder = {}, customModsList = { { title = "Default", enabled = true, text = "" } } }
 	if not configSetId then
-		configSet.id = #self.configSets + 1
+		configSet.id = self:GetFreeConfigSetId()
 	end
 	-- there are default values for input and placeholder that every new config set needs to have
 	for _, varData in ipairs(varList) do
@@ -1309,9 +1318,9 @@ end
 function ConfigTabClass:CopyConfigSet(configSetId, newConfigSetName)
 	local configSet = self.configSets[configSetId]
 	local newConfigSet = copyTable(configSet)
-	newConfigSet.id = #self.configSets + 1
+	newConfigSet.id = self:GetFreeConfigSetId()
 	newConfigSet.title = newConfigSetName or configSet.title .. " (Copy)"
-	t_insert(self.configSets, newConfigSet)
+	self.configSets[newConfigSet.id] = newConfigSet
 	t_insert(self.configSetOrderList, newConfigSet.id)
 	self.modFlag = true
 	return newConfigSet

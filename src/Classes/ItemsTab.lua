@@ -1656,14 +1656,20 @@ function ItemsTabClass:Draw(viewPort, inputEvents)
 	self.controls.specSelect:SetList(self.build.treeTab:GetSpecList())
 end
 
+-- Returns the lowest item set id that is not in use (item sets are a sparse map)
+function ItemsTabClass:GetFreeItemSetId()
+	local id = 1
+	while self.itemSets[id] do
+		id = id + 1
+	end
+	return id
+end
+
 -- Creates a new item set
 function ItemsTabClass:CreateItemSet(itemSetId, name)
 	local itemSet = { id = itemSetId, title = name }
 	if not itemSetId then
-		itemSet.id = 1
-		while self.itemSets[itemSet.id] do
-			itemSet.id = itemSet.id + 1
-		end
+		itemSet.id = self:GetFreeItemSetId()
 	end
 	for slotName, slot in pairs(self.slots) do
 		if not slot.nodeId then
@@ -1683,7 +1689,7 @@ end
 
 function ItemsTabClass:CopyItemSet(sourceItemSetId, newItemSetName)
 	local newSet = copyTable(self.itemSets[sourceItemSetId])
-	newSet.id = #self.itemSets + 1
+	newSet.id = self:GetFreeItemSetId()
 	newSet.title = newItemSetName or newSet.title .. " (Copy)"
 	t_insert(self.itemSetOrderList, newSet.id)
 	self.modFlag = true
