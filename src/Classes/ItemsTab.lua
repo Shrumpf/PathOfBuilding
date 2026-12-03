@@ -1423,6 +1423,47 @@ function ItemsTabClass:Load(xml, dbFileName)
 	self:ResetUndo()
 end
 
+-- Parses an <Item> XML node and adds it as a new item with the lowest free id.
+-- Returns the allocated item id, or nil if the item has no valid base.
+function ItemsTabClass:AppendItem(node)
+	local item = self:ParseItemFromXML(node)
+	if not item then
+		return nil
+	end
+	item.id = nil
+	self:AddItem(item, true)
+	self.modFlag = true
+	return item.id
+end
+
+-- Appends an <ItemSet> XML node as a new item set with the lowest free id,
+-- remapping Slot@itemId through itemIdMap and preserving SocketIdURL/pbURL.
+function ItemsTabClass:AppendItemSet(node, title, itemIdMap)
+	local itemSet = self:CreateItemSet(nil, title or (node.attrib and node.attrib.title) or "Default")
+	itemSet.useSecondWeaponSet = node.attrib and node.attrib.useSecondWeaponSet == "true"
+	for _, child in ipairs(node) do
+		if type(child) == "table" then
+			if child.elem == "Slot" then
+				local slotName = child.attrib.name or ""
+				if itemSet[slotName] then
+					local oldItemId = tonumber(child.attrib.itemId) or 0
+					itemSet[slotName].selItemId = (oldItemId > 0 and itemIdMap and itemIdMap[oldItemId]) or 0
+					itemSet[slotName].active = child.attrib.active == "true"
+					itemSet[slotName].pbURL = child.attrib.itemPbURL or ""
+				end
+			elseif child.elem == "SocketIdURL" then
+				local id = tonumber(child.attrib.nodeId)
+				if id then
+					itemSet[id] = { pbURL = child.attrib.itemPbURL or "" }
+				end
+			end
+		end
+	end
+	t_insert(self.itemSetOrderList, itemSet.id)
+	self.modFlag = true
+	return itemSet
+end
+
 function ItemsTabClass:Save(xml)
 	xml.attrib = {
 		activeItemSet = tostring(self.activeItemSetId),

@@ -533,6 +533,102 @@ function TreeTabClass:PostLoad()
 	self.build.itemsTab:PopulateSlots()
 end
 
+-- Constructs, loads and PostLoads a <Spec> XML node into a PassiveSpec without
+-- modifying specList or activeSpec. Remaps Socket@itemId through itemIdMap before
+-- Load/PostLoad so cluster jewel graphs resolve against itemsTab.items.
+-- Returns newSpec on success, or nil, errMsg on validation/load failure.
+function TreeTabClass:PrepareSpec(node, title, itemIdMap, dbFileName)
+	local treeVersion = node.attrib and node.attrib.treeVersion or defaultTreeVersion
+	if not treeVersions[treeVersion] then
+		return nil, "Unknown passive tree version '" .. tostring(treeVersion) .. "'"
+	end
+	local specNode = node
+	if itemIdMap then
+		specNode = { elem = node.elem, attrib = node.attrib }
+		for i, child in ipairs(node) do
+			if type(child) == "table" and child.elem == "Sockets" then
+				local sockets = { elem = "Sockets", attrib = child.attrib }
+				for _, socket in ipairs(child) do
+					if type(socket) == "table" and socket.elem == "Socket" then
+						local oldItemId = tonumber(socket.attrib and socket.attrib.itemId)
+						local newItemId = oldItemId and oldItemId > 0 and itemIdMap[oldItemId]
+						if newItemId then
+							t_insert(sockets, {
+								elem = "Socket",
+								attrib = { nodeId = socket.attrib.nodeId, itemId = tostring(newItemId) },
+							})
+						end
+					end
+				end
+				specNode[i] = sockets
+			else
+				specNode[i] = child
+			end
+		end
+	end
+	-- Validate children that PassiveSpec:Load depends on before invoking Load
+	for _, child in ipairs(specNode) do
+		if type(child) == "table" then
+			if child.elem == "URL" then
+				if type(child[1]) ~= "string" then
+					return nil, "Invalid spec: 'URL' element missing content"
+				end
+			elseif child.elem == "Overrides" then
+				for _, override in ipairs(child) do
+					if type(override) ~= "table" or not override.attrib or not tonumber(override.attrib.nodeId) or type(override.attrib.dn) ~= "string" then
+						return nil, "Invalid spec: 'Override' element missing required attributes"
+					end
+				end
+			elseif child.elem == "Sockets" then
+				for _, socket in ipairs(child) do
+					if type(socket) == "table" and socket.elem == "Socket" then
+						if not socket.attrib or not tonumber(socket.attrib.nodeId) or not tonumber(socket.attrib.itemId) then
+							return nil, "Invalid spec: 'Socket' element missing numeric 'nodeId' or 'itemId'"
+						end
+					end
+				end
+			end
+		end
+	end
+	local newSpec = new("PassiveSpec"):PassiveSpec(self.build, treeVersion)
+	if specNode.attrib and specNode.attrib.nodes then
+		local classId = tonumber(specNode.attrib.classId)
+		local ascendClassId = tonumber(specNode.attrib.ascendClassId)
+		if not classId or not newSpec.tree.classes[classId] then
+			return nil, "Invalid spec: unknown or non-numeric 'classId'"
+		end
+		if not ascendClassId or ascendClassId ~= m_floor(ascendClassId) then
+			return nil, "Invalid spec: invalid 'ascendClassId'"
+		end
+		if specNode.attrib.secondaryAscendClassId ~= nil and specNode.attrib.secondaryAscendClassId ~= "nil" then
+			local secondaryId = tonumber(specNode.attrib.secondaryAscendClassId)
+			if not secondaryId or secondaryId ~= m_floor(secondaryId) then
+				return nil, "Invalid spec: invalid 'secondaryAscendClassId'"
+			end
+		end
+	end
+	if newSpec:Load(specNode, dbFileName) then
+		return nil, "Failed to load passive spec"
+	end
+	if title ~= nil then
+		newSpec.title = title
+	end
+	newSpec:PostLoad()
+	return newSpec
+end
+
+-- Appends a <Spec> XML node as a new PassiveSpec without changing activeSpec.
+-- Returns newSpec, specId on success, or nil, errMsg on failure.
+function TreeTabClass:AppendSpec(node, title, itemIdMap, dbFileName)
+	local newSpec, errMsg = self:PrepareSpec(node, title, itemIdMap, dbFileName)
+	if not newSpec then
+		return nil, errMsg
+	end
+	t_insert(self.specList, newSpec)
+	self.modFlag = true
+	return newSpec, #self.specList
+end
+
 function TreeTabClass:Save(xml)
 	xml.attrib = {
 		activeSpec = tostring(self.activeSpec)

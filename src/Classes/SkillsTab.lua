@@ -571,6 +571,32 @@ function SkillsTabClass:Load(xml, fileName)
 	self:ResetUndo()
 end
 
+-- Appends a <SkillSet> XML node as a new skill set with the lowest free id,
+-- remapping gem minion item set references through itemSetIdMap.
+function SkillsTabClass:AppendSkillSet(node, title, itemSetIdMap)
+	local skillSet = self:CreateSkillSet(nil, title or (node.attrib and node.attrib.title))
+	t_insert(self.skillSetOrderList, skillSet.id)
+	for _, subNode in ipairs(node) do
+		if type(subNode) == "table" then
+			self:LoadSkill(subNode, skillSet.id)
+		end
+	end
+	if itemSetIdMap then
+		for _, socketGroup in ipairs(skillSet.socketGroupList) do
+			for _, gemInstance in ipairs(socketGroup.gemList) do
+				if gemInstance.skillMinionItemSet then
+					gemInstance.skillMinionItemSet = itemSetIdMap[gemInstance.skillMinionItemSet]
+				end
+				if gemInstance.skillMinionItemSetCalcs then
+					gemInstance.skillMinionItemSetCalcs = itemSetIdMap[gemInstance.skillMinionItemSetCalcs]
+				end
+			end
+		end
+	end
+	self.modFlag = true
+	return skillSet
+end
+
 function SkillsTabClass:Save(xml)
 	xml.attrib = {
 		activeSkillSet = tostring(self.activeSkillSetId),

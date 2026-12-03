@@ -838,50 +838,69 @@ function ConfigTabClass:IsSectionCollapsed(section)
 	return section.collapsed and not self.controls.search.buf:match("%S")
 end
 
+function ConfigTabClass:LoadConfigSetNode(node, configSetId, fileName)
+	if node.elem == "CustomModifierBlock" then
+		local block = {
+			title = node.attrib.title or "Default",
+			enabled = (node.attrib.enabled == "true" or node.attrib.enabled == nil),
+			text = node[1] or ""
+		}
+		t_insert(self.configSets[configSetId].customModsList, block)
+	elseif node.elem == "Input" then
+		if not node.attrib.name then
+			launch:ShowErrMsg("^1Error parsing '%s': 'Input' element missing name attribute", fileName)
+			return true
+		end
+		if node.attrib.number then
+			self.configSets[configSetId].input[node.attrib.name] = tonumber(node.attrib.number)
+		elseif node.attrib.string then
+			if node.attrib.name == "enemyIsBoss" then
+				self.configSets[configSetId].input[node.attrib.name] = node.attrib.string:lower():gsub("(%l)(%w*)", function(a,b) return s_upper(a)..b end)
+				:gsub("Uber Atziri", "Boss"):gsub("Shaper", "Pinnacle"):gsub("Sirus", "Pinnacle")
+			-- backwards compat <=3.20, Uber Atziri Flameblast -> Atziri Flameblast
+			elseif node.attrib.name == "presetBossSkills" then
+				self.configSets[configSetId].input[node.attrib.name] = node.attrib.string:gsub("^Uber ", "")
+			else
+				self.configSets[configSetId].input[node.attrib.name] = node.attrib.string
+			end
+		elseif node.attrib.boolean then
+			self.configSets[configSetId].input[node.attrib.name] = node.attrib.boolean == "true"
+		else
+			launch:ShowErrMsg("^1Error parsing '%s': 'Input' element missing number, string or boolean attribute", fileName)
+			return true
+		end
+	elseif node.elem == "Placeholder" then
+		if not node.attrib.name then
+			launch:ShowErrMsg("^1Error parsing '%s': 'Placeholder' element missing name attribute", fileName)
+			return true
+		end
+		if node.attrib.number then
+			self.configSets[configSetId].placeholder[node.attrib.name] = tonumber(node.attrib.number)
+		elseif node.attrib.string then
+			self.configSets[configSetId].input[node.attrib.name] = node.attrib.string
+		else
+			launch:ShowErrMsg("^1Error parsing '%s': 'Placeholder' element missing number", fileName)
+			return true
+		end
+	end
+end
+
+function ConfigTabClass:MigrateConfigSetCustomMods(configSet)
+	local legacyText = configSet.input and configSet.input.customMods or ""
+	if legacyText ~= "" and (not configSet.customModsList or #configSet.customModsList == 0 or (#configSet.customModsList == 1 and (configSet.customModsList[1].text or "") == "")) then
+		configSet.customModsList = { { title = "Default", enabled = true, text = legacyText } }
+	elseif not configSet.customModsList or #configSet.customModsList == 0 then
+		configSet.customModsList = { { title = "Default", enabled = true, text = "" } }
+	end
+	if configSet.input then
+		configSet.input.customMods = nil
+	end
+end
+
 function ConfigTabClass:Load(xml, fileName)
 	self.activeConfigSetId = 1
 	self.configSets = { }
 	self.configSetOrderList = { 1 }
-
-	local function setInputAndPlaceholder(node, configSetId)
-		if node.elem == "Input" then
-			if not node.attrib.name then
-				launch:ShowErrMsg("^1Error parsing '%s': 'Input' element missing name attribute", fileName)
-				return true
-			end
-			if node.attrib.number then
-				self.configSets[configSetId].input[node.attrib.name] = tonumber(node.attrib.number)
-			elseif node.attrib.string then
-				if node.attrib.name == "enemyIsBoss" then
-					self.configSets[configSetId].input[node.attrib.name] = node.attrib.string:lower():gsub("(%l)(%w*)", function(a,b) return s_upper(a)..b end)
-					:gsub("Uber Atziri", "Boss"):gsub("Shaper", "Pinnacle"):gsub("Sirus", "Pinnacle")
-				-- backwards compat <=3.20, Uber Atziri Flameblast -> Atziri Flameblast
-				elseif node.attrib.name == "presetBossSkills" then
-					self.configSets[configSetId].input[node.attrib.name] = node.attrib.string:gsub("^Uber ", "")
-				else
-					self.configSets[configSetId].input[node.attrib.name] = node.attrib.string
-				end
-			elseif node.attrib.boolean then
-				self.configSets[configSetId].input[node.attrib.name] = node.attrib.boolean == "true"
-			else
-				launch:ShowErrMsg("^1Error parsing '%s': 'Input' element missing number, string or boolean attribute", fileName)
-				return true
-			end
-		elseif node.elem == "Placeholder" then
-			if not node.attrib.name then
-				launch:ShowErrMsg("^1Error parsing '%s': 'Placeholder' element missing name attribute", fileName)
-				return true
-			end
-			if node.attrib.number then
-				self.configSets[configSetId].placeholder[node.attrib.name] = tonumber(node.attrib.number)
-			elseif node.attrib.string then
-				self.configSets[configSetId].input[node.attrib.name] = node.attrib.string
-			else
-				launch:ShowErrMsg("^1Error parsing '%s': 'Placeholder' element missing number", fileName)
-				return true
-			end
-		end
-	end
 
 	-- Catch special case of empty Config
 	if xml.empty then
@@ -892,52 +911,40 @@ function ConfigTabClass:Load(xml, fileName)
 			if not self.configSets[1] then
 				self:CreateConfigSet(1, "Default")
 			end
-			if node.elem == "CustomModifierBlock" then
-				local block = {
-					title = node.attrib.title or "Default",
-					enabled = (node.attrib.enabled == "true" or node.attrib.enabled == nil),
-					text = node[1] or ""
-				}
-				t_insert(self.configSets[1].customModsList, block)
-			else
-				setInputAndPlaceholder(node, 1)
-			end
+			self:LoadConfigSetNode(node, 1, fileName)
 		else
 			local configSetId = tonumber(node.attrib.id)
 			self:CreateConfigSet(configSetId, node.attrib.title or "Default")
 			self.configSetOrderList[index] = configSetId
 			self.configSets[configSetId].customModsList = { }
 			for _, child in ipairs(node) do
-				if child.elem == "CustomModifierBlock" then
-					local block = {
-						title = child.attrib.title or "Default",
-						enabled = (child.attrib.enabled == "true" or child.attrib.enabled == nil),
-						text = child[1] or ""
-					}
-					t_insert(self.configSets[configSetId].customModsList, block)
-				else
-					setInputAndPlaceholder(child, configSetId)
-				end
+				self:LoadConfigSetNode(child, configSetId, fileName)
 			end
 		end
 	end
 
 	-- Migration check for legacy builds
 	for _, configSetId in ipairs(self.configSetOrderList) do
-		local configSet = self.configSets[configSetId]
-		local legacyText = configSet.input and configSet.input.customMods or ""
-		if legacyText ~= "" and (not configSet.customModsList or #configSet.customModsList == 0 or (#configSet.customModsList == 1 and (configSet.customModsList[1].text or "") == "")) then
-			configSet.customModsList = { { title = "Default", enabled = true, text = legacyText } }
-		elseif not configSet.customModsList or #configSet.customModsList == 0 then
-			configSet.customModsList = { { title = "Default", enabled = true, text = "" } }
-		end
-		if configSet.input then
-			configSet.input.customMods = nil
-		end
+		self:MigrateConfigSetCustomMods(self.configSets[configSetId])
 	end
 
 	self:SetActiveConfigSet(tonumber(xml.attrib.activeConfigSet) or 1)
 	self:ResetUndo()
+end
+
+-- Appends a <ConfigSet> XML node as a new config set with the lowest free id.
+function ConfigTabClass:AppendConfigSet(node, title, fileName)
+	local configSet = self:CreateConfigSet(nil, title or (node.attrib and node.attrib.title) or "Default")
+	t_insert(self.configSetOrderList, configSet.id)
+	configSet.customModsList = { }
+	for _, child in ipairs(node) do
+		if type(child) == "table" then
+			self:LoadConfigSetNode(child, configSet.id, fileName)
+		end
+	end
+	self:MigrateConfigSetCustomMods(configSet)
+	self.modFlag = true
+	return configSet
 end
 
 function ConfigTabClass:GetDefaultState(var, varType)
