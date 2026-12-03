@@ -9,6 +9,8 @@ local t_remove = table.remove
 local b_rshift = bit.rshift
 local band = bit.band
 local m_max = math.max
+local m_min = math.min
+local m_floor = math.floor
 local dkjson = require "dkjson"
 
 
@@ -583,7 +585,8 @@ function ImportTabClass:ImportTab(build)
 			return
 		end
 
-		if not self.build.dbFileName then
+		local mode = self.controls.importCodeMode.selIndex
+		if not self.build.dbFileName and mode ~= 3 and mode ~= 4 then
 			self.controls.importCodeMode.selIndex = 2
 		end
 
@@ -647,11 +650,26 @@ function ImportTabClass:ImportTab(build)
 		end
 
 		if self.controls.importCodeMode.selIndex == 1 then
+			if not self.build.dbFileName then
+				return
+			end
 			main:OpenConfirmPopup("Build Import", colorCodes.WARNING.."Warning:^7 Importing to the current build will erase ALL existing data for this build.", "Import", function()
 				self.build:Shutdown()
 				self.build:Init(self.build.dbFileName, self.build.buildName, self.importCodeXML, false, self.importCodeSite and self.controls.importCodeIn.buf or nil)
 				self.build.viewMode = "TREE"
 			end)
+		elseif self.controls.importCodeMode.selIndex == 4 then
+			-- Import selected loadouts into the current build
+			if not self.importCodeXML then
+				main:OpenMessagePopup("Import Error", "Loadout import needs a build code, a build link or XML,\nnot a character JSON.")
+				return
+			end
+			local prepared, errMsg = self.build:PrepareLoadoutImport(self.importCodeXML)
+			if prepared then
+				self:OpenLoadoutImportPopup(prepared)
+			else
+				main:OpenMessagePopup("Import Error", errMsg)
+			end
 		elseif self.controls.importCodeMode.selIndex == 3 then
 			-- Import as comparison build
 			if self.build.compareTab then
@@ -671,16 +689,16 @@ function ImportTabClass:ImportTab(build)
 	self.controls.importCodeIn = new("EditControl"):EditControl({"TOPLEFT",self.controls.importCodeHeader,"BOTTOMLEFT"}, {0, 4, 328, 20}, "", nil, nil, nil, importCodeHandle, nil, nil, true)
 	self.controls.importCodeIn.enterFunc = function()
 		if self.importCodeValid then
-			self.controls.importCodeGo.onClick()
+			self.controls.importCodeGo:Click()
 		end
 	end
 	self.controls.importCodeState = new("LabelControl"):LabelControl({"LEFT",self.controls.importCodeIn,"RIGHT"}, {8, 0, 0, 16})
 	self.controls.importCodeState.label = function()
 		return self.importCodeDetail or ""
 	end
-	self.controls.importCodeMode = new("DropDownControl"):DropDownControl({"TOPLEFT",self.controls.importCodeIn,"BOTTOMLEFT"}, {0, 4, 200, 20}, { "Import to this build", "Import to a new build", "Import as comparison" })
+	self.controls.importCodeMode = new("DropDownControl"):DropDownControl({"TOPLEFT",self.controls.importCodeIn,"BOTTOMLEFT"}, {0, 4, 200, 20}, { "Import to this build", "Import to a new build", "Import as comparison", "Import as loadouts" })
 	self.controls.importCodeMode.enabled = function()
-		return (self.build.dbFileName or self.controls.importCodeMode.selIndex == 3) and self.importCodeValid
+		return self.importCodeValid
 	end
 	self.controls.importCodeGo = new("ButtonControl"):ButtonControl({"LEFT",self.controls.importCodeMode,"RIGHT"}, {8, 0, 160, 20}, "Import", function()
 		if self.importCodeSite and not self.importCodeXML then
@@ -700,6 +718,10 @@ function ImportTabClass:ImportTab(build)
 		end
 
 		if self.importCodeJson then
+			if self.controls.importCodeMode.selIndex == 4 then
+				main:OpenMessagePopup("Import Error", "Loadout import needs a build code, a build link or XML,\nnot a character JSON.")
+				return
+			end
 			self:ImportItemsAndSkills(self.importCodeJson, true, true, false)
 			self:ImportPassiveTreeAndJewels(self.importCodeJson, true)
 			return
@@ -711,7 +733,12 @@ function ImportTabClass:ImportTab(build)
 		return self.importCodeFetching and "Retrieving paste.." or "Import"
 	end
 	self.controls.importCodeGo.enabled = function()
-		return self.importCodeValid and not self.importCodeFetching
+		return self.importCodeValid and not self.importCodeFetching and (self.build.dbFileName or self.controls.importCodeMode.selIndex ~= 1)
+	end
+	self.controls.importCodeGo.tooltipText = function()
+		if self.importCodeValid and not self.build.dbFileName and self.controls.importCodeMode.selIndex == 1 then
+			return "Save this build first, or choose another import option."
+		end
 	end
 	self.controls.importCodeGo.enterFunc = function()
 		if self.importCodeValid then
@@ -728,6 +755,166 @@ function ImportTabClass:ImportTab(build)
 		end)
 	end
 	return self
+end
+
+-- Ask which loadouts of a prepared build to import, then import them into the current build
+function ImportTabClass:OpenLoadoutImportPopup(prepared)
+	local controls = { }
+	local checks = { }
+	local numLoadouts = #prepared.loadouts
+	local rowH = 20
+	local viewRows = m_min(numLoadouts, 10)
+	local viewH = viewRows * rowH
+	local listY = 40
+	local width = 540
+	local y = listY + viewH + 14
+	local function addLines(text, color)
+		for _, line in ipairs(main:WrapString(text, 16, width - 40)) do
+			controls["line"..y] = new("LabelControl"):LabelControl({"TOPLEFT", nil, "TOPLEFT"}, {20, y, 0, 16}, color..line)
+			y = y + 16
+		end
+		y = y + 6
+	end
+	local function numChecked()
+		local count = 0
+		for _, check in ipairs(checks) do
+			if check.state then
+				count = count + 1
+			end
+		end
+		return count
+	end
+
+	controls.header = new("LabelControl"):LabelControl({"TOPLEFT", nil, "TOPLEFT"}, {20, 18, 0, 16}, "^7Select the loadouts to import:")
+	controls.selectAll = new("ButtonControl"):ButtonControl({"TOPRIGHT", nil, "TOPRIGHT"}, {-96, 14, 70, 20}, "Select all", function()
+		for _, check in ipairs(checks) do
+			check.state = true
+		end
+	end)
+	controls.selectNone = new("ButtonControl"):ButtonControl({"TOPRIGHT", nil, "TOPRIGHT"}, {-20, 14, 70, 20}, "None", function()
+		for _, check in ipairs(checks) do
+			check.state = false
+		end
+	end)
+	controls.scrollBar = new("ScrollBarControl"):ScrollBarControl({"TOPRIGHT", nil, "TOPRIGHT"}, {-20, listY, 18, viewH}, rowH, "VERTICAL", true)
+	for i, loadout in ipairs(prepared.loadouts) do
+		local suffix = ""
+		if loadout.treeVersion ~= latestTreeVersion then
+			suffix = " ^8(tree "..(treeVersions[loadout.treeVersion] and treeVersions[loadout.treeVersion].display or loadout.treeVersion)..")"
+		end
+		local name = loadout.displayName
+		local label = "^7"..name..suffix
+		-- Keep the label clear of the scroll bar (the check box draws its label at size 12)
+		local maxLabelW = width - 41 - (numLoadouts > viewRows and 46 or 20)
+		local truncated = false
+		while #name > 1 and DrawStringWidth(12, "VAR", label) > maxLabelW do
+			name = name:sub(1, -2)
+			label = "^7"..name.."..."..suffix
+			truncated = true
+		end
+		local check = new("CheckBoxControl"):CheckBoxControl({"TOPLEFT", nil, "TOPLEFT"}, {20, 0, 16}, label, nil, nil, true)
+		check.labelRight = true
+		if truncated then
+			check.tooltipText = loadout.displayName
+		end
+		check.y = function()
+			return listY + (i - 1) * rowH + 2 - controls.scrollBar.offset
+		end
+		check.shown = function()
+			local rowY = (i - 1) * rowH - controls.scrollBar.offset
+			return rowY >= 0 and rowY + rowH <= viewH
+		end
+		checks[i] = check
+		controls["check"..i] = check
+	end
+	local function updateScroll()
+		controls.scrollBar:SetContentDimension(numLoadouts * rowH, viewH)
+		controls.scrollBar:SetOffset(m_floor(controls.scrollBar.offset / rowH + 0.5) * rowH)
+	end
+	updateScroll()
+
+	controls.prefixLabel = new("LabelControl"):LabelControl({"TOPLEFT", nil, "TOPLEFT"}, {20, y + 2, 0, 16}, "^7Prefix for imported names:")
+	controls.prefix = new("EditControl"):EditControl({"TOPLEFT", nil, "TOPLEFT"}, {200, y, width - 220, 20}, "Imported - ", nil, nil, 50)
+	controls.prefix.enterFunc = function()
+		controls.import:Click()
+	end
+	y = y + 30
+
+	local retitleInfo = prepared.retitleInfo
+	if retitleInfo and retitleInfo.willRetitle then
+		local names = { }
+		for i, name in ipairs(retitleInfo.affectedLoadouts) do
+			if i > 3 then
+				t_insert(names, "and "..(#retitleInfo.affectedLoadouts - 3).." more")
+				break
+			end
+			t_insert(names, name)
+		end
+		addLines("Existing set titles in this build will get link tags (e.g. {t001}) so that existing loadouts keep working. Affected loadouts: "..table.concat(names, ", ")..".", "^7")
+	end
+	if #prepared.treeOnlySpecs > 0 then
+		local names = { }
+		for i, spec in ipairs(prepared.treeOnlySpecs) do
+			if i > 3 then
+				t_insert(names, "and "..(#prepared.treeOnlySpecs - 3).." more")
+				break
+			end
+			t_insert(names, spec.title)
+		end
+		addLines("Skipped, tree only (no matching item, skill and config sets): "..table.concat(names, ", ")..".", "^8")
+	end
+
+	controls.import = new("ButtonControl"):ButtonControl({"TOPLEFT", nil, "TOPLEFT"}, {width / 2 - 90, y, 80, 20}, "Import", function()
+		local selected = { }
+		for i, check in ipairs(checks) do
+			if check.state then
+				t_insert(selected, i)
+			end
+		end
+		local summary, errMsg = self.build:ImportLoadouts(prepared, selected, controls.prefix.buf)
+		main:ClosePopup()
+		if summary then
+			self:OpenLoadoutImportSummary(summary)
+		else
+			main:OpenMessagePopup("Import Error", errMsg or "Failed to import loadouts.")
+		end
+	end)
+	controls.import.enabled = function()
+		return numChecked() > 0
+	end
+	controls.cancel = new("ButtonControl"):ButtonControl({"TOPLEFT", nil, "TOPLEFT"}, {width / 2 + 10, y, 80, 20}, "Cancel", function()
+		main:ClosePopup()
+	end)
+	main:OpenPopup(width, y + 40, "Import as loadouts", controls, "import", nil, "cancel", updateScroll)
+end
+
+-- Report what a loadout import did
+function ImportTabClass:OpenLoadoutImportSummary(summary)
+	local lines = { }
+	local function addSection(title, entries)
+		if #entries > 0 then
+			t_insert(lines, "^7"..title)
+			for i, entry in ipairs(entries) do
+				if i > 12 then
+					t_insert(lines, "^7    ... and "..(#entries - 12).." more")
+					break
+				end
+				t_insert(lines, "^7    "..entry)
+			end
+		end
+	end
+	addSection("Imported "..#summary.imported.." loadout(s):", summary.imported)
+	local skipped = { }
+	for _, spec in ipairs(summary.skippedTreeOnly) do
+		t_insert(skipped, spec.title)
+	end
+	addSection("Skipped, tree only:", skipped)
+	local retitled = { }
+	for _, entry in ipairs(summary.retitled) do
+		t_insert(retitled, entry.category..": "..entry.oldTitle.." -> "..entry.newTitle)
+	end
+	addSection("Existing sets retitled:", retitled)
+	main:OpenMessagePopup("Import Complete", table.concat(lines, "\n"))
 end
 
 -- attempt to fetch the last realm's character list once per instance, if there
