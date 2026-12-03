@@ -209,7 +209,7 @@ if #updateFiles == 0 and #deleteFiles == 0 then
 	return "none"
 end
 
-MakeDir("Update")
+MakeDir(scriptPath.."/Update")
 ConPrintf("Downloading update...")
 
 -- Download changelog
