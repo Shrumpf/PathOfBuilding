@@ -1,0 +1,89 @@
+name: Build macOS app
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      # Empty inputs fall back to the SG_REPO / SG_REF repository variables, then
+      # to the defaults in the "Checkout SimpleGraphic" step.
+      sg_repo:
+        description: 'SimpleGraphic repository to build (default: vars.SG_REPO)'
+        required: false
+      sg_ref:
+        description: 'SimpleGraphic branch, tag or commit to build (default: vars.SG_REF)'
+        required: false
+      tag_name:
+        description: 'Release tag to attach the .dmg to (optional)'
+        required: false
+jobs:
+  macos:
+    runs-on: macos-15
+    permissions:
+      contents: write
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 4
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/vcpkg-cache
+      VCPKG_BINARY_SOURCES: 'clear;files,${{ github.workspace }}/vcpkg-cache,readwrite'
+      SG_INSTALL: ${{ github.workspace }}/simplegraphic/build/macos-arm64/install
+    steps:
+      - name: Checkout Path of Building
+        uses: actions/checkout@v4
+        with:
+          # On a manual run with tag_name, build that tag; otherwise the event's ref.
+          ref: ${{ github.event.inputs.tag_name || '' }}
+
+      - name: Checkout SimpleGraphic
+        uses: actions/checkout@v4
+        with:
+          # TODO before upstreaming: default to PathOfBuildingCommunity/PathOfBuilding-SimpleGraphic
+          # at a pinned tag/SHA, or consume its SimpleGraphic-arm64-osx.tar release asset.
+          repository: ${{ github.event.inputs.sg_repo || vars.SG_REPO || 'Shrumpf/PathOfBuilding-SimpleGraphic' }}
+          ref: ${{ github.event.inputs.sg_ref || vars.SG_REF || 'feat/macos-arm64' }}
+          path: simplegraphic
+          submodules: recursive
+
+      - name: Prepare vcpkg cache directory
+        run: mkdir -p "$VCPKG_DEFAULT_BINARY_CACHE"
+
+      - name: Get vcpkg submodule commit and compiler version
+        id: ver
+        working-directory: simplegraphic
+        run: |
+          echo "vcpkg=$(git rev-parse HEAD:vcpkg)" >> "$GITHUB_OUTPUT"
+          echo "cc=$(clang --version | head -n1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache vcpkg dependencies
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.ver.outputs.cc }}-${{ steps.ver.outputs.vcpkg }}-${{ hashFiles('simplegraphic/vcpkg.json', 'simplegraphic/vcpkg-configuration.json', 'simplegraphic/triplets/**', 'simplegraphic/vcpkg-ports/**') }}
+          restore-keys: |
+            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.ver.outputs.cc }}-${{ steps.ver.outputs.vcpkg }}-
+            vcpkg-${{ runner.os }}-${{ runner.arch }}-${{ steps.ver.outputs.cc }}-
+
+      - name: Bootstrap vcpkg
+        working-directory: simplegraphic
+        run: ./vcpkg/bootstrap-vcpkg.sh -disableMetrics
+
+      - name: Build SimpleGraphic
+        working-directory: simplegraphic
+        run: |
+          cmake --preset macos-arm64
+          cmake --build --preset macos-arm64 --parallel
+          cmake --install build/macos-arm64 --prefix "$SG_INSTALL"
+
+      - name: Build app bundle and disk image
+        run: scripts/macos/build-app.sh "$SG_INSTALL" build/macos
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PathOfBuilding-macos-arm64
+          path: build/macos/*.dmg
+
+      - name: Upload to release
+        if: ${{ github.event.release.tag_name || github.event.inputs.tag_name }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.event.release.tag_name || github.event.inputs.tag_name }}
+        run: gh release upload "$TAG_NAME" build/macos/*.dmg --clobber -R "$GITHUB_REPOSITORY"
