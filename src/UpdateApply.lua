@@ -5,6 +5,10 @@
 -- Applies updates.
 --
 
+-- No portable sleep is available, so a locked file is retried in a busy loop until
+-- this deadline (wall-clock time, as os.clock() is CPU time on POSIX)
+local MAX_OPEN_WAIT_SECONDS = 10
+
 ---@param opFileName string
 local function applyUpdate(opFileName)
 	print("Applying update...")
@@ -27,16 +31,22 @@ local function applyUpdate(opFileName)
 			print("Updating '" .. dst .. "'")
 			local srcFile = io.open(src, "rb")
 			assert(srcFile, "couldn't open " .. src)
+			-- The destination may still be locked by the exiting process, so retry
+			-- for a while, but give up rather than spinning forever (e.g. read-only target)
+			local deadline = os.time() + MAX_OPEN_WAIT_SECONDS
 			local dstFile
-			while not dstFile do
+			repeat
 				dstFile = io.open(dst, "w+b")
-			end
+			until dstFile or os.time() >= deadline
 			if dstFile then
 				dstFile:write(srcFile:read("*a"))
 				dstFile:close()
+				srcFile:close()
+				os.remove(src)
+			else
+				print("Error: couldn't open '" .. dst .. "' for writing, skipping update of this file")
+				srcFile:close()
 			end
-			srcFile:close()
-			os.remove(src)
 		elseif op == "delete" then
 			local file = args:match('"(.*)"')
 			print("Deleting '" .. file .. "'")
