@@ -2629,17 +2629,28 @@ do
 	end
 end
 
-function buildMode:LoadDB(xmlText, fileName)
+function buildMode:ParseXML(xmlText, fileName)
+	if type(xmlText) ~= "string" or xmlText == "" then
+		return nil, s_format("Error parsing '%s': invalid or empty XML", tostring(fileName))
+	end
 	-- Parse the XML
 	local dbXML, errMsg = common.xml.ParseXML(xmlText)
+	if errMsg then
+		return nil, errMsg
+	elseif type(dbXML[1]) ~= "table" or dbXML[1].elem ~= "PathOfBuilding" then
+		return nil, s_format("Error parsing '%s': 'PathOfBuilding' root element missing", tostring(fileName))
+	end
+	return dbXML
+end
+
+function buildMode:LoadDB(xmlText, fileName)
+	-- Parse the XML
+	local dbXML, errMsg = self:ParseXML(xmlText, fileName)
 	if errMsg and errMsg:match(".*file returns nil") then
 		main:OpenCloudErrorPopup(fileName)
 		return true
 	elseif errMsg then
-		launch:ShowErrMsg("^1"..errMsg)
-		return true
-	elseif dbXML[1].elem ~= "PathOfBuilding" then
-		launch:ShowErrMsg("^1Error parsing '%s': 'PathOfBuilding' root element missing", fileName)
+		launch:ShowErrMsg("^1%s", errMsg)
 		return true
 	end
 
