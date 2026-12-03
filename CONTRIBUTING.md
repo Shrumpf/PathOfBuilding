@@ -298,6 +298,12 @@ If you're using linux you can run the ./runtime/Path{space}of{space}Building.exe
 Z:\home\dev\.vscode\extensions\tangzx.emmylua-0.8.20-linux-x64\debugger\emmy\windows\x64\
 ```
 
+#### Building and running on macOS
+
+Apple Silicon Macs (macOS 12 or later) can run Path of Building natively using the macOS build of [SimpleGraphic](https://github.com/PathOfBuildingCommunity/PathOfBuilding-SimpleGraphic#building-on-macos), which provides the `pob` launcher. To run from a checkout, run `<SimpleGraphic install dir>/pob <repository>/src`. In this mode PoB runs in dev mode and stores its data in the checkout, like on other platforms.
+
+To build `Path of Building.app` and a `.dmg`, run `scripts/macos/build-app.sh <SimpleGraphic install dir>` (see [scripts/macos/README.md](scripts/macos/README.md)). Builds are only ad-hoc signed, so on first launch macOS blocks the app. On macOS 15 and later, open it once and then use System Settings > Privacy & Security > Open Anyway (right-click > Open no longer works), or run `xattr -dr com.apple.quarantine "/Applications/Path of Building.app"`. The app stores its data in `~/Library/Application Support/Path of Building/`.
+
 ## Testing
 
 PoB uses the [Busted](https://lunarmodules.github.io/busted/) framework to run its tests. Tests are stored under `spec/System` and run automatically when a PR is modified.
