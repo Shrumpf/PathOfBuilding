@@ -32,6 +32,8 @@ end
 
 function launch:OnInit()
 	self.devMode = false
+	-- The updater only supports Windows
+	self.updatesSupported = jit ~= nil and jit.os == "Windows"
 	self.installedMode = false
 	self.versionNumber = "?"
 	self.versionBranch = "?"
@@ -39,7 +41,8 @@ function launch:OnInit()
 	self.lastUpdateCheck = GetTime()
 	self.subScripts = { }
 	self.startTime = startTime
-	local firstRunFile = io.open("first.run", "r")
+	-- first.run comes from the Windows installer, so leave it alone elsewhere
+	local firstRunFile = self.updatesSupported and io.open("first.run", "r")
 	if firstRunFile then
 		firstRunFile:close()
 		os.remove("first.run")
@@ -146,7 +149,7 @@ function launch:OnFrame()
 		DrawString(0, screenH/2, "CENTER", 24, "FIXED", self.doRestart)
 		Restart()
 	end
-	if not self.devMode and (GetTime() - self.lastUpdateCheck) > 1000*60*60*12 then
+	if self.updatesSupported and not self.devMode and (GetTime() - self.lastUpdateCheck) > 1000*60*60*12 then
 		-- Do an update check every 12 hours if the user keeps the program open
 		self:CheckForUpdate(true)
 	end
@@ -335,6 +338,9 @@ function launch:DownloadPage(url, callback, params)
 	end
 end
 function launch:ApplyUpdate(mode)
+	if not self.updatesSupported then
+		return
+	end
 	if mode == "basic" then
 		-- Need to revert to the basic environment to fully apply the update
 		LoadModule("UpdateApply")("Update/opFile.txt")
@@ -349,6 +355,9 @@ function launch:ApplyUpdate(mode)
 end
 
 function launch:CheckForUpdate(inBackground)
+	if not self.updatesSupported then
+		return
+	end
 	if self.updateCheckRunning then
 		return
 	end
